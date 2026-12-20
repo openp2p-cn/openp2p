@@ -1,0 +1,28 @@
+{
+  "color": [
+    { "name": "start_window_background", "value": "#FFFFFF" },
+    { "name": "page_background", "value": "#F5F5F7" },
+    { "name": "card_background", "value": "#FFFFFF" },
+    { "name": "input_background", "value": "#F3F4F6" },
+    { "name": "text_primary", "value": "#111827" },
+    { "name": "text_secondary", "value": "#6B7280" },
+    { "name": "text_tertiary", "value": "#9CA3AF" },
+    { "name": "divider", "value": "#E5E7EB" },
+    { "name": "accent", "value": "#0A59F7" },
+    { "name": "accent_soft", "value": "#EAF2FF" },
+    { "name": "button_text", "value": "#FFFFFF" },
+    { "name": "badge_background", "value": "#E5E7EB" },
+    { "name": "empty_title", "value": "#374151" },
+    { "name": "log_background", "value": "#111827" },
+    { "name": "log_text", "value": "#D1D5DB" },
+    { "name": "log_error", "value": "#FCA5A5" },
+    { "name": "card_shadow", "value": "#14000000" },
+    { "name": "status_connected", "value": "#22C55E" },
+    { "name": "status_failed", "value": "#EF4444" },
+    { "name": "status_connecting", "value": "#F59E0B" },
+    { "name": "status_idle", "value": "#9CA3AF" },
+    { "name": "danger", "value": "#EF4444" },
+    { "name": "accent_shadow", "value": "#260A59F7" },
+    { "name": "danger_shadow", "value": "#26EF4444" }
+  ]
+}

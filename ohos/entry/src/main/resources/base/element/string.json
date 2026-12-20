@@ -1,0 +1,24 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "OpenP2P HarmonyOS 原生客户端"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "OpenP2P HarmonyOS 原生客户端"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "OpenP2P"
+    },
+    {
+      "name": "permission_reason_location",
+      "value": "用于可选的低功耗后台定位保活功能"
+    },
+    {
+      "name": "permission_reason_device_name",
+      "value": "用于读取本机设置的设备名称并生成默认节点名称"
+    }
+  ]
+}
