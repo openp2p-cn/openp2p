@@ -540,15 +540,10 @@ func (app *p2pApp) listenTCP() error {
 				continue
 			}
 		}
-		oConn := overlayConn{
-			app:      app,
-			connTCP:  conn,
-			id:       rand.Uint64(),
-			isClient: true,
-			running:  true,
-		}
+		oConn := newOverlayConn(app, rand.Uint64(), true)
+		oConn.connTCP = conn
 
-		overlayConns.Store(oConn.id, &oConn)
+		overlayConns.Store(oConn.id, oConn)
 		gLog.d("appid:%d Accept TCP overlayID:%d, %s", app.id, oConn.id, oConn.connTCP.RemoteAddr())
 		// tell peer connect
 		req := OverlayConnectReq{ID: oConn.id,
@@ -616,16 +611,11 @@ func (app *p2pApp) listenUDP() error {
 			id := binary.LittleEndian.Uint64(udpID) // convert remoteIP:port to uint64
 			s, ok := overlayConns.Load(id)
 			if !ok {
-				oConn := overlayConn{
-					app:        app,
-					connUDP:    app.listenerUDP,
-					remoteAddr: remoteAddr,
-					udpData:    make(chan []byte, 1000),
-					id:         id,
-					isClient:   true,
-					running:    true,
-				}
-				overlayConns.Store(oConn.id, &oConn)
+				oConn := newOverlayConn(app, id, true)
+				oConn.connUDP = app.listenerUDP
+				oConn.remoteAddr = remoteAddr
+				oConn.udpData = make(chan []byte, 1000)
+				overlayConns.Store(oConn.id, oConn)
 				gLog.d("appid:%d Accept UDP overlayID:%d", app.id, oConn.id)
 				// tell peer connect
 				req := OverlayConnectReq{ID: oConn.id,
@@ -644,7 +634,8 @@ func (app *p2pApp) listenUDP() error {
 					gLog.w("appid:%d read MsgOverlayConnectRsp error", app.id)
 				}
 				go oConn.run()
-				oConn.udpData <- dupData.Bytes()
+				oConn.enqueueUDP(dupData.Bytes())
+				continue
 			}
 
 			// load from overlayConns by remoteAddr ok, write relay data
@@ -652,7 +643,7 @@ func (app *p2pApp) listenUDP() error {
 			if !ok {
 				continue
 			}
-			overlayConn.udpData <- dupData.Bytes()
+			overlayConn.enqueueUDP(dupData.Bytes())
 		}
 	}
 	return nil
