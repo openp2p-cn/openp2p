@@ -1,10 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="purple_200">#FFBB86FC</color>
-    <color name="purple_500">#FF6200EE</color>
-    <color name="purple_700">#FF3700B3</color>
-    <color name="teal_200">#FF03DAC5</color>
-    <color name="teal_700">#FF018786</color>
-    <color name="black">#FF000000</color>
-    <color name="white">#FFFFFFFF</color>
+    <color name="brand_primary">#0A59F7</color>
+    <color name="brand_primary_dark">#0645C8</color>
+    <color name="brand_on_primary">#FFFFFF</color>
+    <color name="surface_page">#F5F5F7</color>
+    <color name="surface_card">#FFFFFF</color>
+    <color name="surface_subtle">#F3F4F6</color>
+    <color name="border_default">#E5E7EB</color>
+    <color name="text_primary">#111827</color>
+    <color name="text_secondary">#6B7280</color>
+    <color name="state_success">#22C55E</color>
+    <color name="state_warning">#F59E0B</color>
+    <color name="state_error">#EF4444</color>
+    <color name="state_info">#0A59F7</color>
+    <color name="log_surface">#111827</color>
+    <color name="log_text">#D1D5DB</color>
+    <color name="log_error">#FCA5A5</color>
+    <color name="transparent">#00000000</color>
+
+    <!-- Compatibility aliases retained for older screens. -->
+    <color name="purple_200">#8CB4FF</color>
+    <color name="purple_500">@color/brand_primary</color>
+    <color name="purple_700">@color/brand_primary_dark</color>
+    <color name="teal_200">#5DD6A5</color>
+    <color name="teal_700">@color/state_success</color>
+    <color name="black">#000000</color>
+    <color name="white">#FFFFFF</color>
+    <color name="harmony_blue">@color/brand_primary</color>
+    <color name="page_background">@color/surface_page</color>
+    <color name="card_background">@color/surface_card</color>
+    <color name="success">@color/state_success</color>
+    <color name="danger">@color/state_error</color>
 </resources>
