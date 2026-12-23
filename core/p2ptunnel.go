@@ -664,7 +664,11 @@ func (t *P2PTunnel) readLoop() {
 			}
 			_, err = overlayConn.Write(payload)
 			if err != nil {
-				gLog.e("overlay write error:%s", err)
+				if errors.Is(err, ErrOverlayConnDisconnect) {
+					gLog.d("overlay write skipped (disconnected):%d", overlayID)
+				} else {
+					gLog.e("overlay write error:%s", err)
+				}
 			}
 		case MsgNodeDataMP:
 			t.handleNodeDataMP(head, body)
@@ -770,12 +774,7 @@ func (*P2PTunnel) handleOverlayConnectReq(body []byte, err error) {
 		return
 	}
 	targetApp := i.(*p2pApp)
-	oConn := overlayConn{
-		app:      targetApp,
-		id:       overlayID,
-		isClient: false,
-		running:  true,
-	}
+	oConn := newOverlayConn(targetApp, overlayID, false)
 	// connect local service should use sys dns
 	sysResolver := &net.Resolver{}
 	ips, err := sysResolver.LookupIP(context.Background(), "ip4", req.DstIP)
@@ -793,7 +792,7 @@ func (*P2PTunnel) handleOverlayConnectReq(body []byte, err error) {
 		gLog.e("handleOverlayConnectReq dial error:%s", err)
 		return
 	}
-	overlayConns.Store(oConn.id, &oConn)
+	overlayConns.Store(oConn.id, oConn)
 	go oConn.run()
 	targetApp.WriteMessageWithAppID(MsgP2P, MsgOverlayConnectRsp, nil)
 }

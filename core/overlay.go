@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -23,6 +24,7 @@ func (e *DeadlineExceededError) Timeout() bool   { return true }
 func (e *DeadlineExceededError) Temporary() bool { return true }
 
 var overlayConns sync.Map // both TCP and UDP
+
 func closeOverlayConns(appID uint64) {
 	overlayConns.Range(func(_, i interface{}) bool {
 		oConn := i.(*overlayConn)
@@ -35,16 +37,47 @@ func closeOverlayConns(appID uint64) {
 
 // implement io.Writer
 type overlayConn struct {
-	app      *p2pApp
-	connTCP  net.Conn
-	id       uint64
-	running  bool
-	isClient bool
+	app       *p2pApp
+	connTCP   net.Conn
+	id        uint64
+	running   atomic.Bool
+	isClient  bool
+	done      chan struct{}
+	closeOnce sync.Once
 	// for udp
 	connUDP       *net.UDPConn
 	remoteAddr    net.Addr
 	udpData       chan []byte
 	lastReadUDPTs time.Time
+}
+
+func newOverlayConn(app *p2pApp, id uint64, isClient bool) *overlayConn {
+	oConn := &overlayConn{
+		app:      app,
+		id:       id,
+		isClient: isClient,
+		done:     make(chan struct{}),
+	}
+	oConn.running.Store(true)
+	return oConn
+}
+
+func (oConn *overlayConn) enqueueUDP(data []byte) {
+	if !oConn.running.Load() {
+		return
+	}
+	if oConn.done != nil {
+		select {
+		case oConn.udpData <- data:
+		case <-oConn.done:
+		default:
+		}
+		return
+	}
+	select {
+	case oConn.udpData <- data:
+	default:
+	}
 }
 
 func (oConn *overlayConn) run() {
@@ -57,7 +90,7 @@ func (oConn *overlayConn) run() {
 	overlayHead := new(bytes.Buffer)
 
 	binary.Write(overlayHead, binary.LittleEndian, oConn.id)
-	for oConn.running && oConn.app.running {
+	for oConn.running.Load() && oConn.app.running {
 		readBuff, dataLen, err := oConn.Read(reuseBuff)
 		if err != nil {
 			if ne, ok := err.(net.Error); ok && ne.Timeout() {
@@ -74,20 +107,14 @@ func (oConn *overlayConn) run() {
 		writeBytes := append(overlayHead.Bytes(), payload...)
 		oConn.app.WriteBytes(writeBytes)
 	}
-	if oConn.connTCP != nil {
-		oConn.connTCP.Close()
-	}
-	if oConn.connUDP != nil {
-		oConn.connUDP.Close()
-	}
-	overlayConns.Delete(oConn.id)
+	oConn.Close()
 	// notify peer disconnect
 	req := OverlayDisconnectReq{ID: oConn.id}
 	oConn.app.WriteMessage(MsgP2P, MsgOverlayDisconnectReq, &req)
 }
 
 func (oConn *overlayConn) Read(reuseBuff []byte) (buff []byte, dataLen int, err error) {
-	if !oConn.running {
+	if !oConn.running.Load() {
 		err = ErrOverlayConnDisconnect
 		return
 	}
@@ -97,11 +124,15 @@ func (oConn *overlayConn) Read(reuseBuff []byte) (buff []byte, dataLen int, err 
 			return
 		}
 		if oConn.remoteAddr != nil { // as server
+			timer := time.NewTimer(time.Second * 10)
+			defer timer.Stop()
 			select {
 			case buff = <-oConn.udpData:
 				dataLen = len(buff) - PaddingSize
 				oConn.lastReadUDPTs = time.Now()
-			case <-time.After(time.Second * 10):
+			case <-oConn.done:
+				err = ErrOverlayConnDisconnect
+			case <-timer.C:
 				err = ErrDeadlineExceeded
 			}
 		} else { // as client
@@ -126,7 +157,7 @@ func (oConn *overlayConn) Read(reuseBuff []byte) (buff []byte, dataLen int, err 
 // calling by p2pTunnel
 func (oConn *overlayConn) Write(buff []byte) (n int, err error) {
 	// add mutex when multi-thread calling
-	if !oConn.running {
+	if !oConn.running.Load() {
 		return 0, ErrOverlayConnDisconnect
 	}
 	if oConn.connUDP != nil {
@@ -136,7 +167,7 @@ func (oConn *overlayConn) Write(buff []byte) (n int, err error) {
 			n, err = oConn.connUDP.WriteTo(buff, oConn.remoteAddr)
 		}
 		if err != nil {
-			oConn.running = false
+			oConn.Close()
 		}
 		return
 	}
@@ -146,20 +177,26 @@ func (oConn *overlayConn) Write(buff []byte) (n int, err error) {
 	}
 
 	if err != nil {
-		oConn.running = false
+		oConn.Close()
 	}
 	return
 }
 
 func (oConn *overlayConn) Close() (err error) {
-	oConn.running = false
-	if oConn.connTCP != nil {
-		oConn.connTCP.Close()
-		// oConn.connTCP = nil
-	}
-	if oConn.connUDP != nil {
-		oConn.connUDP.Close()
-		// oConn.connUDP = nil
-	}
+	oConn.closeOnce.Do(func() {
+		oConn.running.Store(false)
+		if oConn.done != nil {
+			close(oConn.done)
+		}
+		overlayConns.Delete(oConn.id)
+		if oConn.connTCP != nil {
+			oConn.connTCP.Close()
+		}
+		// Only close connUDP when owned exclusively by this overlayConn (remoteAddr == nil).
+		// When remoteAddr != nil, connUDP is the shared app.listenerUDP and must remain open.
+		if oConn.connUDP != nil && oConn.remoteAddr == nil {
+			oConn.connUDP.Close()
+		}
+	})
 	return nil
 }
