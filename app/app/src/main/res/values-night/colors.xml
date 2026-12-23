@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_primary">#0A59F7</color>
+    <color name="brand_primary_dark">#6B9EFF</color>
+    <color name="brand_on_primary">#FFFFFF</color>
+    <color name="surface_page">#0B0B0F</color>
+    <color name="surface_card">#18181F</color>
+    <color name="surface_subtle">#25252E</color>
+    <color name="border_default">#303038</color>
+    <color name="text_primary">#F4F4F5</color>
+    <color name="text_secondary">#A1A1AA</color>
+    <color name="state_success">#4ADE80</color>
+    <color name="state_warning">#FBBF24</color>
+    <color name="state_error">#F87171</color>
+    <color name="state_info">#8CB4FF</color>
+    <color name="log_surface">#111116</color>
+    <color name="log_text">#D4D4D8</color>
+    <color name="log_error">#FDA4AF</color>
+    <color name="white">#F1F4F8</color>
+    <color name="black">#101318</color>
+</resources>
