@@ -118,9 +118,8 @@ func handlePush(subType uint16, msg []byte) error {
 			appConfig.AppName = fmt.Sprintf("%d", peerID)
 			appConfig.PeerNode = req.From
 			app = &p2pApp{
-				id:      req.AppID,
-				config:  appConfig,
-				running: true,
+				id:     req.AppID,
+				config: appConfig,
 				// asyncWriteChan: make(chan []byte, WriteDataChanSize),
 				key: req.AppKey,
 			}
@@ -188,7 +187,11 @@ func handlePush(subType uint16, msg []byte) error {
 		gConf.Forcev6 = (req.Forcev6 != 0)
 		gLog.i("set forcev6 to %v", gConf.Forcev6)
 		gConf.save()
-		os.Exit(0)
+		if !isAndroid() {
+			os.Exit(0)
+		}
+		GNetwork.close(true)
+		return nil
 	case MsgPushSwitchApp:
 		gLog.i("MsgPushSwitchApp")
 		app := AppInfo{}

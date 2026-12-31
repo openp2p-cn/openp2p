@@ -3,13 +3,29 @@ plugins {
     id 'kotlin-android'
 }
 
+def androidSigningKeystore = System.getenv("ANDROID_KEYSTORE_FILE")
+def androidSigningStorePassword = System.getenv("ANDROID_STORE_PASSWORD")
+def androidSigningKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
+def androidSigningKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+def hasAndroidReleaseSigning = [
+    androidSigningKeystore, androidSigningStorePassword, androidSigningKeyAlias, androidSigningKeyPassword
+].every { it != null && !it.trim().isEmpty() }
+def isCiBuild = System.getenv("CI") == "true"
+
 android {
     signingConfigs {
         release {
-            storeFile file('C:\\work\\src\\openp2p-client\\app\\openp2p.jks')
-            storePassword 'YOUR-PASSWORD'
-            keyAlias 'openp2p.keys'
-            keyPassword 'YOUR-PASSWORD'
+            if (hasAndroidReleaseSigning) {
+                storeFile file(androidSigningKeystore.trim())
+                storePassword androidSigningStorePassword
+                keyAlias androidSigningKeyAlias.trim()
+                keyPassword androidSigningKeyPassword
+            } else if (!isCiBuild) {
+                storeFile file('C:\\work\\src\\openp2p-client\\app\\openp2p.jks')
+                storePassword 'YOUR-PASSWORD'
+                keyAlias 'openp2p.keys'
+                keyPassword 'YOUR-PASSWORD'
+            }
         }
     }
     compileSdkVersion 31
@@ -31,7 +47,14 @@ android {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            signingConfig signingConfigs.release
+            if (hasAndroidReleaseSigning) {
+                signingConfig signingConfigs.release
+            } else if (isCiBuild) {
+                // CI keeps builds installable when no release keystore secrets are configured.
+                signingConfig signingConfigs.debug
+            } else {
+                signingConfig signingConfigs.release
+            }
         }
     }
     compileOptions {
@@ -56,8 +79,10 @@ dependencies {
     implementation 'androidx.constraintlayout:constraintlayout:2.0.1'
     implementation 'androidx.lifecycle:lifecycle-livedata-ktx:2.2.0'
     implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.2.0'
+    implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.2.0'
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.6.4'
     testImplementation 'junit:junit:4.+'
     androidTestImplementation 'androidx.test.ext:junit:1.1.2'
     androidTestImplementation 'androidx.test.espresso:espresso-core:3.3.0'
-    implementation files('libs\\openp2p-sources.jar')
 }
