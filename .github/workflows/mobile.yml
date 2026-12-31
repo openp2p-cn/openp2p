@@ -94,3 +94,221 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  harmonyos:
+    name: HarmonyOS arm64
+    runs-on: ubuntu-22.04
+    env:
+      GOTOOLCHAIN: local
+      GOPROXY: https://goproxy.io,direct
+      HARMONY_CLI_ARCHIVE: "commandline-tools-linux-x64-6.1.1.280.zip"
+      HARMONY_CLI_URL: "https://libsdl.org/harmonyos-devtools/commandline-tools-linux-x64-6.1.1.280.zip"
+      HARMONY_CLI_SHA256: "b9caf7b73c541b90e6c8f3c7c3de7f2bea9b35e41e80cd3525f2f759ebf16cf4"
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.5'
+          cache-dependency-path: go.sum
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y binutils clang cmake file libgl1-mesa-dev lld ninja-build unzip
+
+      - name: Restore cached HarmonyOS Command Line Tools
+        id: harmony-cli-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/commandline-tools-linux-x64-6.1.1.280.zip
+          key: harmony-cli-${{ runner.os }}-${{ runner.arch }}-6.1.1.280
+
+      - name: Install HarmonyOS Command Line Tools
+        run: |
+          ARCHIVE="$RUNNER_TEMP/$HARMONY_CLI_ARCHIVE"
+          if [[ "${{ steps.harmony-cli-cache.outputs.cache-hit }}" != "true" ]]; then
+            curl -fL --http1.1 --retry 5 --retry-all-errors --retry-delay 5 "$HARMONY_CLI_URL" -o "$ARCHIVE"
+          fi
+          echo "$HARMONY_CLI_SHA256  $ARCHIVE" | sha256sum -c -
+
+          DEST="$RUNNER_TEMP/deveco"
+          mkdir -p "$DEST"
+          unzip -q "$ARCHIVE" -d "$DEST"
+
+          CLT_ROOT="$(find "$DEST" -type d -name command-line-tools -print -quit)"
+          test -n "$CLT_ROOT"
+          test -d "$CLT_ROOT/sdk/default/openharmony/native"
+          echo "DEVECO_TOOLS_HOME=$CLT_ROOT" >> "$GITHUB_ENV"
+          echo "DEVECO_SDK_HOME=$CLT_ROOT/sdk" >> "$GITHUB_ENV"
+          echo "OHOS_NATIVE_ROOT=$CLT_ROOT/sdk/default/openharmony/native" >> "$GITHUB_ENV"
+          echo "$CLT_ROOT/bin" >> "$GITHUB_PATH"
+          echo "$CLT_ROOT/tool/node/bin" >> "$GITHUB_PATH"
+
+      - name: Save cached HarmonyOS Command Line Tools
+        if: steps.harmony-cli-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/commandline-tools-linux-x64-6.1.1.280.zip
+          key: harmony-cli-${{ runner.os }}-${{ runner.arch }}-6.1.1.280
+
+      - name: Verify HarmonyOS tools
+        run: |
+          java -version
+          node --version
+          ohpm --version
+          hvigorw --version
+          test -x "$OHOS_NATIVE_ROOT/llvm/bin/clang"
+
+      - name: Build OpenHarmony-SIG Go
+        run: |
+          BOOTSTRAP_GOROOT="$(go env GOROOT)"
+          SIG_GO="$RUNNER_TEMP/ohos_golang_go"
+          git clone --depth 1 --branch release-branch.go1.24 \
+            https://gitcode.com/openharmony-sig/ohos_golang_go.git "$SIG_GO"
+          (cd "$SIG_GO/src" && GOROOT_BOOTSTRAP="$BOOTSTRAP_GOROOT" ./make.bash)
+          "$SIG_GO/bin/go" tool dist list | grep -qx 'openharmony/arm64'
+          echo "OHOS_GO_ROOT=$SIG_GO" >> "$GITHUB_ENV"
+
+      - name: Build and verify HarmonyOS Go core
+        run: |
+          RESOURCE_VERSION="$(find "$OHOS_NATIVE_ROOT/llvm/lib/clang" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -V | tail -1)"
+          test -n "$RESOURCE_VERSION"
+          CC_WRAPPER="$RUNNER_TEMP/ohos-clang"
+          cat > "$CC_WRAPPER" <<'EOF'
+          #!/bin/sh
+          set -eu
+          exec "$OHOS_NATIVE_ROOT/llvm/bin/clang" \
+            --target=aarch64-linux-ohos \
+            --sysroot="$OHOS_NATIVE_ROOT/sysroot" \
+            -resource-dir="$OHOS_NATIVE_ROOT/llvm/lib/clang/$OHOS_CLANG_RESOURCE_VERSION" \
+            "$@" \
+            -L"$OHOS_NATIVE_ROOT/llvm/lib/aarch64-linux-ohos" \
+            -fuse-ld=lld \
+            -Wno-unused-command-line-argument
+          EOF
+          chmod 755 "$CC_WRAPPER"
+
+          cp go.sum oh.go.sum
+          mkdir -p artifacts/harmonyos ohos/entry/libs/arm64-v8a
+
+          export GOROOT="$OHOS_GO_ROOT"
+          export PATH="$GOROOT/bin:$PATH"
+          export GOOS=openharmony
+          export GOARCH=arm64
+          export CGO_ENABLED=1
+          export CC="$CC_WRAPPER"
+          export OHOS_CLANG_RESOURCE_VERSION="$RESOURCE_VERSION"
+
+          go version
+          go env GOOS GOARCH CGO_ENABLED CC GOROOT
+          go build -modfile=oh.go.mod -mod=readonly -tags openharmony \
+            -buildmode=c-shared -trimpath -ldflags=-s \
+            -o artifacts/harmonyos/libopenp2p_ohos.so ./cmd
+
+          SO=artifacts/harmonyos/libopenp2p_ohos.so
+          HEADER=artifacts/harmonyos/libopenp2p_ohos.h
+          file "$SO"
+          readelf -h "$SO" | tee artifacts/harmonyos/elf-header.txt
+          readelf -d "$SO" | tee artifacts/harmonyos/dynamic-section.txt
+          readelf -rW "$SO" | grep -Ei 'TLS|TLSDESC' | tee artifacts/harmonyos/tls-relocations.txt || true
+          nm -D --defined-only "$SO" | tee artifacts/harmonyos/exported-symbols.txt
+          grep -q 'Machine:.*AArch64' artifacts/harmonyos/elf-header.txt
+          ! grep -Eq 'libc\.so\.6|ld-linux-aarch64' artifacts/harmonyos/dynamic-section.txt
+          for symbol in OpenP2PStart OpenP2PStartWithNode OpenP2PStop OpenP2PGetStatus OpenP2PGetLastError OpenP2PGetSDWANConfig OpenP2PGetNodeName OpenP2PGetHealth OpenP2PReadTun OpenP2PWriteTun OpenP2PIsRunning; do
+            grep -Eq " T ${symbol}$" artifacts/harmonyos/exported-symbols.txt
+          done
+          sha256sum "$SO" "$HEADER" > artifacts/harmonyos/SHA256SUMS
+          cp "$SO" "$HEADER" ohos/entry/libs/arm64-v8a/
+
+      - name: Upload HarmonyOS Go core artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openp2p-harmonyos-go-core
+          path: |
+            artifacts/harmonyos/libopenp2p_ohos.so
+            artifacts/harmonyos/libopenp2p_ohos.h
+            artifacts/harmonyos/SHA256SUMS
+            artifacts/harmonyos/elf-header.txt
+            artifacts/harmonyos/dynamic-section.txt
+            artifacts/harmonyos/exported-symbols.txt
+            artifacts/harmonyos/tls-relocations.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Build unsigned HarmonyOS HAP
+        working-directory: ohos
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          profile = Path("build-profile.json5")
+          text = profile.read_text(encoding="utf-8")
+
+          if not re.search(r'"signingConfigs"\s*:\s*\[\s*\]', text):
+              text, count = re.subn(
+                  r'("signingConfigs"\s*:\s*)\[[\s\S]*?\n\s*\]',
+                  r'\1[]',
+                  text,
+                  count=1,
+              )
+              if count != 1:
+                  raise SystemExit("Unable to strip signingConfigs from build-profile.json5")
+
+          text = re.sub(
+              r'^[ \t]*"signingConfig"\s*:\s*"[^"]*"\s*,?[ \t]*\n',
+              '',
+              text,
+              flags=re.M,
+          )
+
+          if (not re.search(r'"signingConfigs"\s*:\s*\[\s*\]', text) or
+                  re.search(r'"signingConfig"\s*:', text) or
+                  "Guail" in text or "huawei_sign" in text):
+              raise SystemExit("Local signing configuration remains in build-profile.json5")
+
+          profile.write_text(text, encoding="utf-8")
+          PY
+
+          ohpm install --all
+          (cd entry && ohpm install --all)
+          hvigorw clean --no-daemon
+          hvigorw assembleHap --mode module -p product=default -p module=entry@default \
+            -p buildMode=release --no-daemon
+
+          HAP="$(find entry/build/default/outputs/default -name '*-unsigned.hap' -print -quit)"
+          test -n "$HAP" && test -s "$HAP"
+          unzip -q "$HAP" -d "$RUNNER_TEMP/hap-content"
+          PACKAGED_SO="$(find "$RUNNER_TEMP/hap-content" -name libopenp2p_ohos.so -print -quit)"
+          test -n "$PACKAGED_SO"
+          # Release packaging runs DoNativeStrip, so verify the packaged core by ELF metadata and exported symbols.
+          file "$PACKAGED_SO"
+          readelf -h "$PACKAGED_SO" | tee "$RUNNER_TEMP/packaged-elf-header.txt"
+          grep -q 'Machine:.*AArch64' "$RUNNER_TEMP/packaged-elf-header.txt"
+          readelf -d "$PACKAGED_SO" | tee "$RUNNER_TEMP/packaged-dynamic-section.txt"
+          ! grep -Eq 'libc\.so\.6|ld-linux-aarch64' "$RUNNER_TEMP/packaged-dynamic-section.txt"
+          nm -D --defined-only "$PACKAGED_SO" | tee "$RUNNER_TEMP/packaged-symbols.txt"
+          for symbol in OpenP2PStart OpenP2PStartWithNode OpenP2PStop OpenP2PGetStatus OpenP2PGetLastError OpenP2PGetSDWANConfig OpenP2PGetNodeName OpenP2PGetHealth OpenP2PReadTun OpenP2PWriteTun OpenP2PIsRunning; do
+            grep -Eq " T ${symbol}$" "$RUNNER_TEMP/packaged-symbols.txt"
+          done
+          cp "$RUNNER_TEMP/packaged-elf-header.txt" "$RUNNER_TEMP/packaged-dynamic-section.txt" \
+            "$RUNNER_TEMP/packaged-symbols.txt" ../artifacts/harmonyos/
+          cp "$HAP" ../artifacts/harmonyos/
+
+          LIBENTRY="$(find entry/build/default/intermediates -name libentry.so -print -quit)"
+          test -n "$LIBENTRY" && cp "$LIBENTRY" ../artifacts/harmonyos/
+
+      - name: Upload HarmonyOS artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openp2p-harmonyos-arm64
+          path: artifacts/harmonyos/
+          if-no-files-found: warn
+          retention-days: 14
